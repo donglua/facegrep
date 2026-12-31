@@ -23,7 +23,6 @@ thiserror = "2.0"
 
 # ONNX 推理（纯 CPU）
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "download-binaries", "copy-dylibs", "tls-rustls"] }
-ndarray = "0.16"
 
 # 图像解码、EXIF 方向读取与 SIMD 缩放
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff"] }
