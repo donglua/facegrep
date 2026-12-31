@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x86_64-unknown-linux-gnu
+            rust_target: x86_64-unknown-linux-gnu
+            zig_target: x86_64-unknown-linux-gnu.2.28
+          - label: aarch64-unknown-linux-gnu
+            rust_target: aarch64-unknown-linux-gnu
+            zig_target: aarch64-unknown-linux-gnu.2.28
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@cargo-zigbuild
+
+      - name: Build (glibc floor 2.28)
+        run: cargo zigbuild --release --locked --target ${{ matrix.zig_target }}
+
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          PKG="facegrep-v${VERSION}-${{ matrix.label }}"
+          mkdir -p "dist/${PKG}"
+          cp "target/${{ matrix.rust_target }}/release/facegrep" "dist/${PKG}/"
+          cp target/${{ matrix.rust_target }}/release/libonnxruntime.so* "dist/${PKG}/"
+          cp LICENSE-MIT LICENSE-APACHE README.md "dist/${PKG}/"
+          tar -czf "${PKG}.tar.gz" -C dist "${PKG}"
+          ls -la "${PKG}.tar.gz"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.label }}
+          path: "*.tar.gz"
+
+  models:
+    name: Package sface models
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download openly licensed models (YuNet + SFace)
+        run: |
+          set -euo pipefail
+          mkdir -p facegrep-models-sface
+          curl -fL --retry 3 -o facegrep-models-sface/face_detection_yunet_2023mar.onnx \
+            https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fL --retry 3 -o facegrep-models-sface/face_recognition_sface_2021dec.onnx \
+            https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+          ls -la facegrep-models-sface
+          tar -czf facegrep-models-sface.tar.gz facegrep-models-sface
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-models
+          path: facegrep-models-sface.tar.gz
+
+  release:
+    name: Publish GitHub Release
+    needs: [build, models]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          body: |
+            First release. Local face search CLI in Rust: detect, align, index and search faces in a photo library. CPU-only, single binary plus the ONNX Runtime library.
+
+            Highlights:
+            - `index` / `search` / `info` commands; SQLite index with in-memory brute-force cosine search
+            - `sface` profile by default (openly licensed YuNet + SFace models, `facegrep models fetch` downloads them); `buffalo_l` profile available with user-supplied models
+            - EXIF orientation correction, incremental indexing, `--threshold`, `--face-index`, `--json`
+
+            Downloads:
+            - `facegrep-v0.1.0-x86_64-unknown-linux-gnu.tar.gz` — x86_64 servers, glibc >= 2.28 (Ubuntu 20.04+, Debian 11+, RHEL/OL 8+)
+            - `facegrep-v0.1.0-aarch64-unknown-linux-gnu.tar.gz` — ARM64 servers, glibc >= 2.28
+            - `facegrep-models-sface.tar.gz` — YuNet + SFace ONNX models for offline use (extract into your models dir)
+
+            Each tarball contains the `facegrep` binary and `libonnxruntime.so`; keep them in the same directory.
+
+            Known limitations:
+            - Images only; video input is planned for a later version
+            - `models fetch` needs network access to GitHub; use the models tarball on offline servers
