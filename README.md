@@ -42,6 +42,15 @@ Models are pluggable via TOML profiles (`--profile <name|path>`). facegrep does 
 
 v0.2: Video indexing (via external ffmpeg) with temporal burst deduplication.
 
+## Runtime library
+
+facegrep loads ONNX Runtime dynamically at runtime. Release tarballs ship
+`libonnxruntime.so` next to the `facegrep` binary, and the binary finds it
+there automatically; set `ORT_DYLIB_PATH` to use a different library. When
+building from source, provide an ONNX Runtime 1.31.x `libonnxruntime.so` the
+same way (next to the built binary, on the loader path, or via
+`ORT_DYLIB_PATH`).
+
 ## License
 
 Dual-licensed under MIT or Apache-2.0, at your option.

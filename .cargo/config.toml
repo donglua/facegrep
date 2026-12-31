@@ -1,0 +1,6 @@
+# ort is used with its load-dynamic feature, so ONNX Runtime is dlopen()ed by
+# the bare name "libonnxruntime.so" at runtime. $ORIGIN in RUNPATH makes the
+# loader find the copy shipped next to the facegrep binary; ORT_DYLIB_PATH
+# still overrides it.
+[target.'cfg(target_os = "linux")']
+rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN"]
